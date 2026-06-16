@@ -20,6 +20,13 @@ ACCENT = RGBColor(0xA3, 0x2A, 0x1C)
 GREEN = RGBColor(0x1E, 0x5E, 0x3A)
 GRAY = RGBColor(0x44, 0x44, 0x44)
 
+# --- HTML/PDF 미러링(동일 내용·레이아웃) ---
+import html as _html
+HTML_PARTS = []
+
+def _esc(t):
+    return _html.escape(t)
+
 doc = Document()
 sec = doc.sections[0]
 sec.page_height = Cm(29.7)
@@ -83,6 +90,7 @@ def section(text):
     p = para(sa=1.3, sb=2.2)
     add_runs(p, [(" " + text + " ", True, RGBColor(0xFF, 0xFF, 0xFF))], size=H_PT)
     shade(p, "1F3864")
+    HTML_PARTS.append('<div class="section">%s</div>' % _esc(text))
 
 
 def claim(text):
@@ -90,11 +98,14 @@ def claim(text):
     p = para(sa=1.1, sb=0.5, li=2, hang=0)
     add_runs(p, [("【강의 주장】 ", True, NAVY), (text, False, None)])
     shade(p, "E9EEF6")
+    HTML_PARTS.append('<div class="claim"><b class="navy">【강의 주장】</b> %s</div>' % _esc(text))
 
 
 def concept(num, label, body):
     p = para(sa=0.9, li=9, hang=9)
     add_runs(p, [(num + " ", True, NAVY), (label + " ", True, ACCENT), (body, False, None)])
+    HTML_PARTS.append('<div class="item"><b class="navy">%s</b> <b class="accent">%s</b> %s</div>'
+                      % (_esc(num), _esc(label), _esc(body)))
 
 
 def paper(cite, detail, support):
@@ -103,11 +114,16 @@ def paper(cite, detail, support):
     segs = [("▪ ", False, NAVY), (cite + " ", True, ACCENT), (detail + " ", False, None),
             ("▷ 뒷받침: ", True, GREEN), (support, False, None)]
     add_runs(p, segs)
+    HTML_PARTS.append('<div class="item"><span class="navy">▪</span> <b class="accent">%s</b> %s '
+                      '<b class="green">▷ 뒷받침:</b> %s</div>'
+                      % (_esc(cite), _esc(detail), _esc(support)))
 
 
 def plain(body, lead="· "):
     p = para(sa=0.9, li=9, hang=9)
     add_runs(p, [(lead, False, NAVY), (body, False, None)])
+    HTML_PARTS.append('<div class="item"><span class="navy">%s</span>%s</div>'
+                      % (_esc(lead), _esc(body)))
 
 
 # ============================================================
@@ -185,4 +201,32 @@ paper("김미루 & 오윤해 (2020, KDI 정책포럼 281)",
       "방역 부작용(소상공인 매출 −10%, 숙박 −38%)에 대한 재정대응의 효과·한계를 보여줌. cf. MPC 후속연구(고강혁·이수형·이우진 등) 데이터·방법 상이.")
 
 doc.save("/home/user/-pdf-/기말고사_Assist_Paper.docx")
-print("saved BODY_PT=%.1f NCOLS=%s" % (BODY_PT, NCOLS))
+print("saved docx BODY_PT=%.1f NCOLS=%s" % (BODY_PT, NCOLS))
+
+# ---- 동일 내용으로 PDF 렌더 (weasyprint) ----
+CSS = """
+@page { size: A4; margin: 0.8cm; }
+* { box-sizing: border-box; }
+body { font-family: 'WenQuanYi Zen Hei','Noto Sans CJK KR','Unifont',sans-serif;
+       font-size: %(body)spt; line-height: 1.2; color: #000; margin: 0;
+       column-count: %(ncol)s; column-gap: 9pt; }
+.section { background:#1F3864; color:#fff; font-weight:bold; font-size:%(head)spt;
+           padding:1.5px 4px; margin:6px 0 3px; break-inside:avoid; }
+.section:first-child { margin-top:0; }
+.claim { background:#E9EEF6; padding:2px 4px; margin:2px 0; break-inside:avoid; }
+.item { margin:0 0 1.8px; padding-left:9pt; text-indent:-9pt; break-inside:avoid; }
+.navy{color:#1F3864;} .accent{color:#A3261C;} .green{color:#1E5E3A;}
+b{font-weight:bold;}
+""" % {"body": BODY_PT, "head": H_PT, "ncol": NCOLS}
+
+HTML_DOC = "<html><head><meta charset='utf-8'><style>%s</style></head><body>%s</body></html>" % (
+    CSS, "".join(HTML_PARTS))
+
+try:
+    from weasyprint import HTML
+    doc_pdf = HTML(string=HTML_DOC).render()
+    npages = len(doc_pdf.pages)
+    doc_pdf.write_pdf("/home/user/-pdf-/기말고사_Assist_Paper.pdf")
+    print("saved pdf pages=%d" % npages)
+except Exception as e:  # weasyprint 미설치 등
+    print("pdf skipped:", e)
